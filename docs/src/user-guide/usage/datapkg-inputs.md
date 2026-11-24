@@ -250,6 +250,28 @@ properties are known. "Needs extension" means a directory output that is not
 a hazard folder, or several items into one file. Both are small additions to
 `open_gira.datapkg`.
 
+## Retiring the download rules
+
+The `download_*` (and `extract_*`/`unzip_*`) rules in the table above are
+deprecated, but none is removed yet: they stay as the fallback for every
+dataset that is not enabled. A rule is removed only when all of these hold
+for the dataset(s) it fetches:
+
+1. the dataset version is pinned by a published irv-datapkg release, and the
+   remote passes `irv-datapkg validate --deep` and `irv-datapkg audit --release`;
+2. its source is enabled in the committed `config/config.yaml`, the committed
+   lock file pins that release, and `snakemake -c1 datapkg_check_lock` passes;
+3. a run on the production machine with the source enabled reproduced the
+   legacy downstream results, recorded in the removal PR;
+4. any blocker in the table's "Status" column (converter, directory outputs,
+   stage B) is resolved.
+
+The removal PR deletes the rule and its `replaces:` entry and updates the
+table. The cross-repository list of legacy rules and their status is kept in
+irv-datapkg [`docs/deprecation.md`](https://github.com/nismod/irv-datapkg/blob/main/docs/deprecation.md).
+`ci/datapkg.yml` (to copy to `.github/workflows/`) runs the datapkg tests
+against a chosen irv-datapkg version.
+
 ## Stage B: reading remote data directly
 
 Stage B drops the `input/` copies. Downstream rules read catalogue assets
