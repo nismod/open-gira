@@ -293,3 +293,39 @@ datapkg:
         aqueduct-coast:
           # as config/hazard_resource_locations/aqueduct-coast_wtsub_perc95.txt
           filters: {hazard: coastal, subsidence: wtsub, sea_level_percentile: 95}
+
+#################################################################
+### Publishing results for visualisation (WP12) ###
+#################################################################
+
+# Publish outputs infra-risk-vis displays as an irv-datapkg results run,
+# {BASE}/results/open-gira/{run}/, instead of copying them by hand. Run by name:
+#   snakemake -c1 results_publish    (dry run unless dry_run: false)
+# See docs: "Publishing results for visualisation".
+publish_results:
+  enabled: false
+  # open-gira results directory to publish from (nothing is recomputed)
+  results_dir: results
+  # run id, ^[a-z0-9][a-z0-9.-]*-r[1-9][0-9]*$; null: {YYYYMMDD}-{commit7}-r1.
+  # A published run is immutable: bump -rN to publish changed outputs.
+  run: null
+  # local run catalogues ({catalogue_dir}/{run}/) and publish reports
+  catalogue_dir: publish/results/open-gira
+  # remote results root, {BASE}/results/open-gira
+  # TODO(WP12): set once irv-datapkg's {BASE} is confirmed
+  remote: null
+  # fsspec options for remote, e.g. {endpoint_url: https://data.source.coop}
+  storage_options: {}
+  # report what would be uploaded, upload nothing
+  dry_run: true
+  # publish a run built from a working tree with uncommitted changes
+  allow_dirty: false
+  # irv-datapkg lock the inputs were read through (copied into the run);
+  # null: datapkg.lock_file, if datapkg sources are enabled and it exists
+  input_lock: null
+  # overrides of the built-in layers (open_gira.results.DEFAULT_LAYERS):
+  # road_edges_damages, rail_edges_damages, rail_edges, rail_nodes,
+  # nbs_opportunities, admin_boundaries, hydrobasins_gadm. E.g.
+  #   admin_boundaries: {enabled: false}
+  #   road_edges_damages: {paths: ["direct_damages/{osm_extract}_filter-road-primary/hazard-{hazard}/EAD_and_cost_per_RP/slice-{slice}.geoparquet"]}
+  layers: {}
