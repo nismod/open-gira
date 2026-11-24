@@ -1,0 +1,4 @@
+country,name,gppd_idnr,capacity_mw,latitude,longitude,primary_fuel,other_fuel3,estimated_generation_gwh_2017
+DJI,Boulaos,WRI0000001,120.5,11.58,43.15,Oil,,410.2
+DJI,Marabout,WRI0000002,6.0,11.55,43.13,Oil,,12.1
+DJI,Ghoubet Wind,WRI0000003,60.0,11.62,42.57,Wind,,150.0

@@ -118,6 +118,10 @@ def storm_set_family(storm_set: str) -> str:
     return storm_set.split("_")[0]
 
 ##### load rules #####
+# irv-datapkg inputs: generic fetch rules that take precedence over download_*
+# rules for datasets enabled under config["datapkg"]["sources"]
+include: "datapkg/fetch.smk"
+
 include: "context/coastlines.smk"
 include: "context/gadm.smk"
 include: "context/natural-earth.smk"

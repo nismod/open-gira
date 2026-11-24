@@ -28,16 +28,29 @@ def printerr(s: str):
     print(s, file=sys.stderr)
 
 
-def run_snakemake_test(rule_name: str, targets: tuple[str]):
+def run_snakemake_test(
+    rule_name: str | tuple[str],
+    targets: tuple[str],
+    configfiles: tuple[str] = (),
+    setup=None,
+    check=None,
+):
     """
     Create a temporary working directory, copy input files to it, run a
     snakemake rule and compare the outputs of that rule with some expected
     output.
 
     Args:
-        rule_name (str): Name of rule to invoke
+        rule_name (str | tuple[str]): Name of rule to invoke, or a tuple of
+            names if the target needs several rules
         targets (tuple[str]): Desired output files and directories for
             snakemake to generate
+        configfiles (tuple[str]): Further config files layered on
+            tests/config/config.yaml
+        setup (callable): Called with the working directory after input files
+            are copied and before snakemake runs, e.g. to build fixtures
+        check (callable): Called with the working directory after the output
+            comparison, for extra assertions
     """
 
     # bit of a hack to get the name of the calling test, test_name
@@ -75,6 +88,9 @@ def run_snakemake_test(rule_name: str, targets: tuple[str]):
             shutil.copytree(f"tests/{folder}", folder_path)
             assert folder_path.exists()
 
+        if setup is not None:
+            setup(workdir)
+
         # print to stdout information available when pytest run with -s flag
         # or on test failure
         print("\n\nFile system prior to running:")
@@ -90,8 +106,9 @@ def run_snakemake_test(rule_name: str, targets: tuple[str]):
             "-c1",  # single core
             "--configfile",  # use test specific configuration
             "tests/config/config.yaml",
+            *configfiles,
             "--allowed-rules",  # only run the specified rule, no precursors
-            rule_name,
+            *((rule_name,) if isinstance(rule_name, str) else rule_name),
             "--directory",  # use the temporary directory to work in
             str(workdir),
             *targets,  # files/folders/rules to create/run
@@ -107,6 +124,9 @@ def run_snakemake_test(rule_name: str, targets: tuple[str]):
         os.system(f"tree -l {expected_path / 'results'}")
 
         OutputChecker(data_path, expected_path, workdir, auxilliary_dirs).check()
+
+        if check is not None:
+            check(workdir)
 
 
 class OutputChecker:
@@ -183,6 +203,12 @@ class OutputChecker:
         elif any(ext == file_ext for ext in ("gpq", "geoparq", "geoparquet")):
             generated = gpd.read_parquet(generated_file)
             expected = gpd.read_parquet(expected_file)
+            self.compare_dataframes(generated, expected)
+
+        # GEOPACKAGE (bytes include timestamps, so compare content)
+        elif file_ext == "gpkg":
+            generated = gpd.read_file(generated_file)
+            expected = gpd.read_file(expected_file)
             self.compare_dataframes(generated, expected)
 
         # JSON

@@ -1,0 +1,17 @@
+# Overlay on tests/config/config.yaml enabling irv-datapkg inputs against the
+# synthetic catalogue that tests/integration/datapkg_catalogue.py builds in the
+# test working directory (see tests/integration/test_fetch_datapkg.py).
+datapkg:
+  base: external_files/datapkg/base
+  release: "2026.1"
+  lock_file: config/datapkg.lock.yaml
+  cache_dir: external_files/datapkg-cache
+  sources:
+    gridfinder:
+      enabled: true
+    wri_powerplants:
+      enabled: true
+    ghsl_pop:
+      enabled: true
+    aqueduct_flood:
+      enabled: true

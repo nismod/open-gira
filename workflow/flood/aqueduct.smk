@@ -7,12 +7,29 @@ import re
 from tempfile import TemporaryDirectory
 
 
+def hazard_datapkg_lock(wildcards):
+    """The datapkg lock file, if this hazard dataset is served by irv-datapkg."""
+    if DATAPKG.hazard_source(re.sub("^hazard-", "", wildcards.HAZARD_SLUG)):
+        return DATAPKG.lock_inputs()
+    return []
+
+
 checkpoint download_hazard_datasets:
+    input:
+        datapkg_lock=hazard_datapkg_lock,
     output:
         raw_folder=directory("{OUTPUT_DIR}/input/{HAZARD_SLUG}/raw"),
     run:
+        input_file_key = re.sub("^hazard-", "", wildcards.HAZARD_SLUG)
+        datapkg_source = DATAPKG.hazard_source(input_file_key)
+        if datapkg_source:
+            # irv-datapkg catalogue (workflow/datapkg/fetch.smk), in place of
+            # the hazard_datasets file list
+            dataset, spec = datapkg_source
+            DATAPKG.fetch_hazard_dir(dataset, spec, output.raw_folder)
+            return
+
         with TemporaryDirectory() as tmpdir:
-            input_file_key = re.sub("^hazard-", "", wildcards.HAZARD_SLUG)
             input_file = config["hazard_datasets"][input_file_key]
             # Download remote input file if necessary
             if re.match("https?://", input_file):

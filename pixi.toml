@@ -57,5 +57,9 @@ zenodo_get = "*"
 [pypi-dependencies]
 nismod-snail = "*"
 osmium = "*"
+# TODO(WP10): datapkg inputs (workflow/datapkg, open_gira.datapkg) need
+# irv-datapkg>=0.3.0, the first release expected to ship irv_datapkg.catalog
+# (0.2.1 in pixi.lock does not). Tighten to ">=0.3.0" and re-lock once released;
+# left as "*" so pixi.lock stays valid. Only needed when a datapkg source is enabled.
 irv-datapkg = "*"
 open_gira = { path = ".", editable = true }

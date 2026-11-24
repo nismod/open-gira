@@ -50,6 +50,8 @@ dependencies:
 - pip:
   - nismod-snail
   - osmium
+  # TODO(WP10): datapkg inputs need irv-datapkg>=0.3.0 (irv_datapkg.catalog),
+  # not yet on PyPI; tighten once released (see pixi.toml)
   - irv-datapkg
   - -e .
 

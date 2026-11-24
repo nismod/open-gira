@@ -114,3 +114,13 @@ attempts to modify the configuration files, which it should not do.
 
 Tests are run any time a branch is updated, as defined by
 `.github/workflows/test.yml`.
+
+## irv-datapkg inputs
+
+`tests/integration/test_fetch_datapkg.py` tests sourcing inputs from an
+irv-datapkg catalogue. Its setup hook builds a tiny synthetic catalogue in the
+test working directory (`tests/integration/datapkg_catalogue.py`, using the
+irv-datapkg producer API), and `tests/config/datapkg.yaml` is layered on the
+test config to enable the datapkg sources. Keep `datapkg.sources` in
+`tests/config/config.yaml` identical to `config/config.yaml`;
+`tests/test_datapkg.py` checks this.

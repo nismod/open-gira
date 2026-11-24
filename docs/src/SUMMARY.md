@@ -14,4 +14,5 @@
   - [Risk analysis](user-guide/usage/risk-analysis.md)
     - [Transport / flooding](user-guide/usage/risk-analysis/transport-flooding.md)
     - [Electricity grid / tropical cyclone](user-guide/usage/risk-analysis/grid-cyclone.md)
+  - [Using irv-datapkg inputs](user-guide/usage/datapkg-inputs.md)
   - [Utilities](user-guide/usage/utilities.md)

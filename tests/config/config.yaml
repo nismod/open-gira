@@ -124,3 +124,111 @@ plot_wind:
     max_speed: True
     # WARNING: plotting the animation is slow.. you probably only ever want it for historic tracks
     animation: False
+
+#####################################
+### IRV-DATAPKG CATALOGUE INPUTS ###
+#####################################
+
+# N.B. keep datapkg.sources identical to config/config.yaml (checked by
+# tests/test_datapkg.py); tests/config/datapkg.yaml enables sources.
+# Source third-party inputs from the irv-datapkg STAC catalogue instead of the
+# legacy download_* rules. Each enabled source writes the SAME
+# {OUTPUT_DIR}/input/... paths the download rule writes, so downstream rules are
+# unchanged. Every source is disabled by default: switch datasets over one at a
+# time, as irv-datapkg publishes them. See docs: "Using irv-datapkg inputs".
+datapkg:
+  # catalogue base URI: local path, file://, s3://, https://...
+  # TODO(WP10): set to the published location once irv-datapkg is released
+  base: "s3://irv-datapkg"
+  # authenticated datasets (IRIS, CHAZ, ...); null means "{base}-private"
+  private_base: null
+  # release to pin (YYYY.N); null follows the latest version of each dataset
+  # (needs lock_file: null, since lock files pin a release)
+  release: "2026.1"
+  # pinned versions and sha256 checksums of every enabled dataset; created by
+  # rule datapkg_lock if absent, then used for all fetches. Commit it.
+  # null: no lock, resolve against base + release on every fetch
+  lock_file: "config/datapkg.lock.yaml"
+  # local download cache; null uses $IRV_DATAPKG_CACHE or ~/.cache/irv-datapkg
+  cache_dir: null
+  # fsspec options for base, e.g. {anon: true} for public S3
+  storage_options: {}
+  # how to place cached files at the input/ path: copy | hardlink
+  # (hardlink saves disk for global rasters; falls back to copy across filesystems)
+  link: copy
+
+  # dataset id (irv-datapkg docs/datasets.csv) -> open-gira input paths.
+  #   enabled: use the catalogue for this dataset
+  #   replaces: the download rule(s) this bypasses (via ruleorder)
+  #   outputs.<key>: one rule, datapkg_<dataset>_<key>, per output path
+  #     path: relative to {OUTPUT_DIR}; may contain the download rule's wildcards
+  #     item: catalogue item id, and/or
+  #     filters: item property filters; "{WILDCARD}" values are substituted
+  #     wildcard_constraints: restrict which paths this rule claims; others fall
+  #       through to the download rule
+  #     upstream_version: assert the pinned version is "<this>-rN"
+  #     layer / xy_columns / columns: format conversion options (see docs)
+  #   hazards.<hazard_datasets key>: served inside download_hazard_datasets
+  #     filters: select the rasters for {OUTPUT_DIR}/input/hazard-<key>/raw/
+  #     filename: source (upstream file name, default) | item (catalogue name)
+  # Item ids and property names below follow irv-datapkg's draft dataset
+  # recipes and must be confirmed against the published catalogue.
+  sources:
+    gridfinder:
+      enabled: false
+      replaces: download_gridfinder
+      outputs:
+        # published as GeoParquet; converted to GeoPackage at the legacy path
+        grid:
+          path: input/gridfinder/grid.gpkg
+          item: grid
+          layer: grid
+        targets:
+          path: input/gridfinder/targets.tif
+          item: targets
+    wri_powerplants:
+      enabled: false
+      replaces: download_powerplants
+      outputs:
+        # published as GeoParquet; converted to the legacy CSV
+        csv:
+          path: input/powerplants/global_power_plant_database.csv
+          item: global_power_plant_database
+          xy_columns: [longitude, latitude]
+    ghsl_pop:
+      enabled: false
+      replaces: download_ghsl
+      outputs:
+        pop:
+          path: input/ghsl/GHS_POP_E{YEAR}_GLOBE_{RELEASE}_54009_{RESOLUTION}_V1_0.tif
+          # only the pinned GHSL release; other releases (e.g. R2022A, used by
+          # gridfinder-targets.smk) fall through to download_ghsl
+          wildcard_constraints:
+            RELEASE: R2023A
+            YEAR: "1975|1980|1985|1990|1995|2000|2005|2010|2015|2020|2025|2030"
+            RESOLUTION: "100|1000"
+          upstream_version: "{RELEASE}"
+          filters:
+            epoch: "{YEAR}"
+            resolution: "{RESOLUTION}"
+            crs: "ESRI:54009"
+    ghsl_built_s:
+      enabled: false
+      replaces: download_ghsl_built_s
+      outputs:
+        built:
+          path: input/ghsl/GHS_{VAR}_E{YEAR}_GLOBE_R2023A_4326_3ss_V1_0.tif
+          wildcard_constraints:
+            VAR: "BUILT_S|BUILT_S_NRES|BUILT_V|BUILT_V_NRES|BUILT_H_ANBH"
+          filters:
+            variable: "{VAR}"
+            epoch: "{YEAR}"
+            crs: "EPSG:4326"
+    aqueduct_flood:
+      enabled: false
+      hazards:
+        aqueduct-river:
+          filters: {hazard: river}
+        aqueduct-coast:
+          # as config/hazard_resource_locations/aqueduct-coast_wtsub_perc95.txt
+          filters: {hazard: coastal, subsidence: wtsub, sea_level_percentile: 95}
