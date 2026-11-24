@@ -142,19 +142,24 @@ datapkg:
   base: "s3://irv-datapkg"
   # authenticated datasets (IRIS, CHAZ, ...); null means "{base}-private"
   private_base: null
+  # read from this mirror instead of base (e.g. a local copy for offline runs);
+  # its private root is "{mirror}-private". Lock files still record base.
+  mirror: null
   # release to pin (YYYY.N); null follows the latest version of each dataset
   # (needs lock_file: null, since lock files pin a release)
   release: "2026.1"
-  # pinned versions and sha256 checksums of every enabled dataset; created by
-  # rule datapkg_lock if absent, then used for all fetches. Commit it.
+  # pinned versions and sha256 checksums of the items the enabled sources use;
+  # created by rule datapkg_lock if absent, then used for all fetches. Commit it.
+  # `snakemake -c1 datapkg_check_lock` compares it with the catalogue.
   # null: no lock, resolve against base + release on every fetch
   lock_file: "config/datapkg.lock.yaml"
   # local download cache; null uses $IRV_DATAPKG_CACHE or ~/.cache/irv-datapkg
   cache_dir: null
   # fsspec options for base, e.g. {anon: true} for public S3
   storage_options: {}
-  # how to place cached files at the input/ path: copy | hardlink
-  # (hardlink saves disk for global rasters; falls back to copy across filesystems)
+  # how to place cached files at the input/ path: copy | hardlink | symlink
+  # (hardlink/symlink save disk for global rasters; hardlink falls back to copy
+  # across filesystems; symlinked inputs break if the cache is cleared)
   link: copy
 
   # dataset id (irv-datapkg docs/datasets.csv) -> open-gira input paths.
@@ -163,14 +168,17 @@ datapkg:
   #   outputs.<key>: one rule, datapkg_<dataset>_<key>, per output path
   #     path: relative to {OUTPUT_DIR}; may contain the download rule's wildcards
   #     item: catalogue item id, and/or
-  #     filters: item property filters; "{WILDCARD}" values are substituted
+  #     filters: item property filters; "{WILDCARD}" values are substituted;
+  #       keys must be irv:dimensions of the collection; null matches an
+  #       absent/null property
   #     wildcard_constraints: restrict which paths this rule claims; others fall
   #       through to the download rule
   #     upstream_version: assert the pinned version is "<this>-rN"
   #     layer / xy_columns / columns: format conversion options (see docs)
   #   hazards.<hazard_datasets key>: served inside download_hazard_datasets
   #     filters: select the rasters for {OUTPUT_DIR}/input/hazard-<key>/raw/
-  #     filename: source (upstream file name, default) | item (catalogue name)
+  #     filename: source (upstream file name, irv:source_filename; default)
+  #       | item (catalogue name)
   # Item ids and property names below follow irv-datapkg's draft dataset
   # recipes and must be confirmed against the published catalogue.
   sources:

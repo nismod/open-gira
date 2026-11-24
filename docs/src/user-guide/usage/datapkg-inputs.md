@@ -35,9 +35,10 @@ snakemake -c1 -- results/power/gridfinder.geoparquet
 ```
 
 The first run creates `config/datapkg.lock.yaml` (rule `datapkg_lock`), which
-pins the version and checksum of every file of each enabled dataset. Commit
-it. Later runs fetch through the lock file, so they get exactly the same bytes
-(the client refuses an item whose checksum differs from the lock).
+pins the version, checksum and size of each file the enabled sources use (see
+[Lock files](#lock-files)). Commit it. Later runs fetch through the lock file,
+so they get exactly the same bytes (the client refuses a file whose checksum
+differs from the lock).
 
 To check which rules a run would use, dry-run it: enabled datasets show up as
 `datapkg_<dataset>_<key>` jobs instead of `download_*` jobs.
@@ -52,11 +53,12 @@ snakemake -n -- results/input/gridfinder/grid.gpkg
 | --- | --- |
 | `base` | Catalogue base URI (local path, `file://`, `s3://`, `https://`, any fsspec URL) |
 | `private_base` | Base for authenticated datasets (IRIS, CHAZ, ...). `null` means `{base}-private` |
+| `mirror` | Read from this location instead of `base`, e.g. a local or institutional copy of the catalogue. Its private root is `{mirror}-private`. Lock files still record `base`, so a lock made through a mirror works for everyone. `null` reads from `base` (or the base recorded in the lock file) |
 | `release` | Release to pin, `YYYY.N`. `null` follows the latest version of each dataset, and then `lock_file` must be `null` |
 | `lock_file` | Lock file path. Created by rule `datapkg_lock` if absent, then used for all fetches. `null` resolves against `base` + `release` on every fetch |
 | `cache_dir` | Download cache. `null` uses `$IRV_DATAPKG_CACHE` or `~/.cache/irv-datapkg` |
 | `storage_options` | fsspec options for `base`, e.g. `{anon: true}` for public S3 |
-| `link` | How a cached file is placed at its `input/` path: `copy` (default) or `hardlink` (saves disk for global rasters, falls back to copying across filesystems) |
+| `link` | How a cached file is placed at its `input/` path: `copy` (default), `hardlink` (saves disk for global rasters, falls back to copying across filesystems) or `symlink` (saves disk across filesystems too, but the input breaks if the cache is cleared). Cached files are read-only, so hardlinked and symlinked inputs are too. Converted files (see [Format differences](#format-differences)) are always written as new files |
 | `sources` | Per-dataset mapping from catalogue items to open-gira input paths, see below |
 
 Each entry of `sources` is keyed by the irv-datapkg dataset id (irv-datapkg
@@ -81,6 +83,10 @@ ghsl_pop:
   legacy rule's output pattern, wildcards included.
 - An output selects exactly one item, by `item` id, by `filters`, or both.
   Selecting zero or several items is an error.
+- `filters` keys must be dimensions of the collection (its `irv:dimensions`),
+  so a misspelt key is an error rather than a silent non-match. Values are
+  compared as strings; a list accepts any of its values, and `null` matches
+  an item where the property is absent or null.
 - `wildcard_constraints` narrows the paths the rule claims. Paths it does not
   claim fall through to the legacy rule. In the example, the R2022A GHSL
   raster that `gridfinder-targets.smk` reads still comes from
@@ -103,8 +109,11 @@ each **enabled** source, defines one rule `datapkg_<dataset>_<key>` with:
 - `input`: the lock file, when `lock_file` is set, so that a changed lock
   re-fetches;
 - `run`: `open_gira.datapkg`, which selects the item with the
-  `irv_datapkg.catalog` client, fetches it with `Catalog.fetch` (sha256
-  verified, cached), and places it at the output path.
+  `irv_datapkg.catalog` client and fetches it to the output path with
+  `Catalog.fetch(item, dest, link=...)` (sha256 verified, cached, then copied
+  or linked per `link`), or converts the cached file if the formats differ.
+  With a lock file, items are selected from the lock entries and fetched with
+  `Catalog.fetch_locked`, which reads no STAC documents (see below).
 
 Each generated rule gets a `ruleorder` ahead of the rule(s) it `replaces`.
 When both could make a file, Snakemake picks the catalogue rule. The legacy
@@ -127,10 +136,60 @@ aqueduct_flood:
       filters: {hazard: river}
 ```
 
-Hazard files are named after the upstream file (the basename of the asset's
-`irv:source_url`), e.g. `inunriver_rcp4p5_00000NorESM1-M_2030_rp00100.tif`,
+Hazard files are named after the upstream file (the asset's
+`irv:source_filename`, else the basename of its `irv:source_url`;
+`Asset.source_filename`), e.g. `inunriver_rcp4p5_00000NorESM1-M_2030_rp00100.tif`,
 because damage tables use the raster basename as a key. Use `filename: item`
 for the catalogue's own file name.
+
+## Lock files
+
+Rule `datapkg_lock` writes the lock file with
+`Catalog.write_lock(select=...)`, so it lists only the items the enabled
+sources can use, not every item of each dataset (a global hazard dataset can
+have thousands). The selection comes from each output's and hazard folder's
+`item` and `filters`:
+
+- literal item ids and filter values are locked as given;
+- a value that is exactly one wildcard, such as `epoch: "{YEAR}"`, locks
+  every value listed in that wildcard's `wildcard_constraints`
+  (`YEAR: "2020|2025"`);
+- any other wildcard value is left out of the filter, which locks every item
+  the remaining filters match.
+
+The lock also records each item's dimension properties and upstream file
+name. A fetch through the lock therefore selects items, and names hazard
+files, from the lock alone, and downloads with `Catalog.fetch_locked` (href,
+sha256 and size from the lock entry): no collection or item JSON is read.
+Selection falls back to reading the catalogue only for a filter key the lock
+does not record.
+
+The lock file is checked at two levels:
+
+- **Every Snakemake invocation (parse time)**: a cheap check of the file
+  alone, with no catalogue reads: the release matches `release`, every
+  enabled dataset is locked, and every literal `item` id is locked. Reading
+  the release manifest on every `snakemake` call would be slow on remote
+  catalogues and would fail offline, so this check does not.
+- **On demand**: `snakemake -c1 datapkg_check_lock` runs
+  `Catalog.lock_matches`, which reads the release manifest and the selected
+  items, and fails if the lock pins a different version or access than the
+  release, pins a retired version, or lacks a selected item or its current
+  checksum. Run it after editing `sources`, or in CI. Mirrors are not
+  compared against `base`, so a lock used with a mirror still matches.
+
+A stale lock is fixed by deleting it and re-running rule `datapkg_lock`.
+
+## Mirrors
+
+To read from a copy of the catalogue (an institutional mirror, or a local
+copy for offline runs), set `mirror`. Fetches through the lock file then use
+`Catalog.from_lock(lock_file, base=mirror)`: the lock entries hold
+base-relative hrefs, so the same lock works against `base` and any mirror.
+Without a lock file, the catalogue is opened at `mirror`. A lock written
+while `mirror` is set records `base`, not the mirror. With a lock, a mirror
+only needs the data files, since no STAC documents are read when the lock
+records everything a source selects.
 
 ## Format differences
 
@@ -140,7 +199,7 @@ converts by file suffix so downstream readers are untouched:
 
 | Catalogue | Legacy input | Conversion | Options |
 | --- | --- | --- | --- |
-| COG `.tif` | `.tif` | none (copy or hardlink) | |
+| COG `.tif` | `.tif` | none (`link`: copy, hardlink or symlink) | |
 | GeoParquet | `.gpkg`, `.geojson`, `.shp`, `.fgb` | `geopandas.to_file` | `layer` (GeoPackage layer, default file stem), `columns` |
 | (Geo)Parquet | `.csv` | geometry dropped | `xy_columns: [lon, lat]` re-derives point coordinates if absent, `columns` |
 
@@ -200,7 +259,7 @@ out to make that switch small:
 1. **One place resolves locations.** Every catalogue access goes through
    `open_gira.datapkg.Datapkg` (`select`, then `place`). Stage B adds
    `Datapkg.href(dataset, spec, wildcards)`, which returns
-   `Catalog.href(item, gdal=True)` (a `/vsis3/...` or `/vsicurl/...` path for
+   `Catalog.href(asset, gdal=True)` (a `/vsis3/...` or `/vsicurl/...` path for
    rasters, an fsspec URL for GeoParquet). The `sources` config, lock file and
    item selection do not change.
 2. **Downstream rules take a location, not an input file.** For each enabled
@@ -237,5 +296,11 @@ It enables gridfinder, WRI power plants, GHSL population and Aqueduct through
   otherwise;
 - the lock file pins every enabled dataset.
 
-`tests/test_datapkg.py` unit-tests item selection, conversion, lock handling
-and config validation. No test downloads real data.
+`tests/test_datapkg.py` unit-tests item selection, conversion, selective
+locks, fetching from a mirror without STAC documents, symlinks, stale lock
+detection (`check` and `lock_matches`) and config validation. No test
+downloads real data.
+
+The client API used here (`fetch(link=)`, `fetch_locked`, `LockFile`,
+`write_lock(select=)`, `lock_matches`, `from_lock(base=)`,
+`Asset.source_filename`) needs irv-datapkg>=0.3.0.

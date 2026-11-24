@@ -12,14 +12,18 @@ Hazard rasters (``hazard_datasets``) are served from inside the
 ``download_hazard_datasets`` checkpoint (flood/aqueduct.smk), using the same
 helper, because downstream rules depend on that checkpoint by name.
 
-With ``datapkg.lock_file`` set, fetches read the catalogue through the lock
-file (``Catalog.from_lock``): pinned versions and sha256 checksums. Rule
-``datapkg_lock`` creates the lock from ``base`` + ``release`` if it is absent.
+With ``datapkg.lock_file`` set, fetches go through the lock file
+(``Catalog.from_lock`` / ``fetch_locked``): pinned versions and sha256
+checksums, with no STAC reads where the lock records what a source selects.
+Rule ``datapkg_lock`` creates the lock from ``base`` + ``release`` if it is
+absent, locking only the items the enabled sources use. Parse time checks the
+lock file cheaply (no catalogue reads); run ``snakemake -c1 datapkg_check_lock``
+to compare it with the catalogue (``Catalog.lock_matches``).
 
 See docs/src/user-guide/usage/datapkg-inputs.md.
 """
 
-from open_gira.datapkg import Datapkg, LOCK_RULE
+from open_gira.datapkg import Datapkg, DatapkgConfigError, LOCK_RULE
 
 DATAPKG = Datapkg(config)
 DATAPKG.check()
@@ -35,6 +39,24 @@ if DATAPKG.active and DATAPKG.lock_file:
             lock=DATAPKG.lock_file,
         run:
             DATAPKG.write_lock(output.lock)
+
+    rule datapkg_check_lock:
+        """
+        Compare the lock file with the catalogue release (versions, retirement,
+        checksums of the selected items). Run by name:
+        snakemake -c1 datapkg_check_lock
+        """
+        localrule: True
+        input:
+            lock=DATAPKG.lock_file,
+        run:
+            diff = DATAPKG.verify_lock()
+            if not diff:
+                raise DatapkgConfigError(
+                    f"{input.lock} does not match the catalogue: {diff}. Delete it "
+                    f"and run `snakemake -c1 -- {input.lock}` to re-lock."
+                )
+            print(f"{input.lock}: {diff}")
 
 
 for _out in DATAPKG.file_outputs():

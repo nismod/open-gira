@@ -56,6 +56,14 @@ def check_lock(workdir: Path) -> None:
         "aqueduct_flood",
     }
     assert lock["datasets"]["aqueduct_flood"]["version"] == "v2-r1"
+    # selective lock, with the properties and upstream names that let fetches
+    # use the lock alone (Catalog.fetch_locked)
+    assert sorted(lock["datasets"]["gridfinder"]["items"]) == ["grid", "targets"]
+    assert "properties" in lock["datasets"]["ghsl_pop"]
+    river = lock["datasets"]["aqueduct_flood"]["items"][
+        "inunriver_rcp4p5_noresm1-m_2030_rp00100"
+    ]
+    assert river["data"]["source_filename"] == datapkg_catalogue.RIVER_FILES[0]
     # fetched through the sha256-verified client cache
     assert list((workdir / "external_files" / "datapkg-cache").rglob("*.sha256"))
 
