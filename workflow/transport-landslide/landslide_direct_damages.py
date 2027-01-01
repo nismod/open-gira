@@ -110,7 +110,12 @@ if __name__ == "__main__":
             # damage curves are step functions based on 0-1 occurrence
             damage_fraction = damage_curve.damage_fraction(exposure_intensity)
             # damage cost is calculated directly from damage fraction
-            damage_cost = damage_fraction * exposure[fields.REHAB_COST]
+            # units are: 1 * USD/km * km = USD
+            damage_cost = (
+                damage_fraction
+                * exposure[fields.REHAB_COST]
+                * exposure[fields.SPLIT_LENGTH]
+            )
             # and so expected damage is (exposed value * damage fraction * probability of occurrence)
             expected_damage = damage_cost * hazard_probability
             direct_damages[f"{hazard_probability_column}__{damage_curve_key}_EAD"] = (
