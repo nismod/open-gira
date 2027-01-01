@@ -10,7 +10,6 @@ from collections import defaultdict
 
 import geopandas as gpd
 import pandas as pd
-from scipy.integrate import simpson
 
 from open_gira import fields
 from open_gira.direct_damages import (
@@ -18,6 +17,7 @@ from open_gira.direct_damages import (
     annotate_rehab_cost,
     direct_damage,
     generate_rp_maps,
+    integrate_expected_annual_damages,
 )
 from open_gira.io import read_damage_curves, read_rehab_costs, write_empty_frames
 
@@ -143,10 +143,6 @@ if __name__ == "__main__":
         # sort by least to most probable
         sorted_rp_maps: list[ReturnPeriodMap] = sorted(family_rp_maps)
 
-        # [0, 1] valued decimal probabilities
-        probabilities: list[float] = [
-            rp_map.annual_probability for rp_map in sorted_rp_maps
-        ]
         # family subset of grouped_direct_damages
         family_column_names: list[str] = [
             f"{fields.HAZARD_PREFIX}{rp_map.name}" for rp_map in sorted_rp_maps
@@ -155,11 +151,10 @@ if __name__ == "__main__":
             family_column_names
         ]
 
-        # integrate the damage as a function of probability curve using Simpson's rule
-        # Simpson's rule as the function to be integrated is non-linear
+        # integrate the damage as a function of probability curve
         # add _EAD for easier downstream selection of these columns vs. RPs
-        expected_annual_damages[f"{fields.HAZARD_PREFIX}{family_name}_EAD"] = simpson(
-            family_direct_damages, x=probabilities, axis=1
+        expected_annual_damages[f"{fields.HAZARD_PREFIX}{family_name}_EAD"] = (
+            integrate_expected_annual_damages(family_direct_damages, sorted_rp_maps)
         )
 
     #########################################

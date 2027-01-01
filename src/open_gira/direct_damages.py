@@ -7,7 +7,9 @@ import re
 from abc import ABC, abstractmethod
 
 import geopandas as gpd
+import numpy as np
 import pandas as pd
+from scipy.integrate import trapezoid
 from scipy.interpolate import interp1d
 
 from open_gira import fields
@@ -310,6 +312,31 @@ def get_rp_map(name: str) -> ReturnPeriodMap:
 
     # return a concrete subclass of ReturnPeriodMap
     return prefix_class_map[prefix](name)
+
+
+def integrate_expected_annual_damages(
+    damages: pd.DataFrame, rp_maps: list[ReturnPeriodMap]
+) -> np.ndarray:
+    """
+    Integrate damages over annual exceedance probability with the trapezoidal
+    rule.
+
+    N.B. Return periods are very unevenly spaced in probability. Simpson's rule
+    gives some of them a negative weight where the spacing more than doubles
+    between neighbouring intervals, e.g. 1-in-10 years in (2, 5, 10, 25). The
+    weights of the trapezoidal rule are always positive, so more damage can
+    never reduce the expected annual damage.
+
+    Args:
+        damages: Damages, rows are assets, columns are return periods.
+        rp_maps: Return period maps in the order of the columns of `damages`,
+            sorted from least to most probable.
+
+    Returns:
+        Expected annual damage for each row in `damages`.
+    """
+    probabilities: list[float] = [rp_map.annual_probability for rp_map in rp_maps]
+    return trapezoid(damages, x=probabilities, axis=1)
 
 
 def rail_rehab_cost(row: pd.Series, rehab_cost: pd.DataFrame) -> float:

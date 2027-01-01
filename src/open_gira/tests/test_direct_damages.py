@@ -1,6 +1,13 @@
+import numpy as np
+import pandas as pd
 import pytest
 
-from open_gira.direct_damages import AqueductFlood, ReturnPeriodMap
+from open_gira.direct_damages import (
+    AqueductFlood,
+    ReturnPeriodMap,
+    generate_rp_maps,
+    integrate_expected_annual_damages,
+)
 
 
 class TestReturnPeriodMap:
@@ -58,3 +65,35 @@ class TestAqueductFlood:
         assert (
             AqueductFlood("inuncoast_rcp8p5_wtsub_2080_rp1000_0").slr_percentile == 95.0
         )
+
+
+class TestExpectedAnnualDamages:
+    """
+    Test integration of damages over the Aqueduct return periods.
+    """
+
+    return_periods = np.array([1000, 500, 250, 100, 50, 25, 10, 5, 2])
+    rp_maps = sorted(
+        generate_rp_maps(
+            [f"inunriver_historical_WATCH_1980_rp{rp:05d}" for rp in return_periods]
+        )
+    )
+
+    def test_within_bounds(self):
+        """
+        An asset losing 100 in every event of at least `onset` years, and nothing
+        in the next more frequent event, has an EAD between 100 times the
+        probability range of the damaging events, and the same range extended to
+        the next more frequent event.
+        """
+        for onset, next_rp in zip(self.return_periods, self.return_periods[1:]):
+            damages = pd.DataFrame([np.where(self.return_periods >= onset, 100.0, 0.0)])
+            (ead,) = integrate_expected_annual_damages(damages, self.rp_maps)
+            assert 100 * (1 / onset - 1 / 1000) <= ead
+            assert ead <= 100 * (1 / next_rp - 1 / 1000)
+
+    def test_more_damage_never_reduces_ead(self):
+        """One unit of damage in any one return period has to add to the EAD."""
+        unit_damages = pd.DataFrame(np.eye(len(self.rp_maps)))
+        ead = integrate_expected_annual_damages(unit_damages, self.rp_maps)
+        assert (ead > 0).all()
